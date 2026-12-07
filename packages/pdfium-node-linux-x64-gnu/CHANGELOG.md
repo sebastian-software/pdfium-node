@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.2](https://github.com/sebastian-software/pdfium-node/compare/pdfium-node-linux-x64-gnu-v1.2.1...pdfium-node-linux-x64-gnu-v1.2.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* verify PDFium inputs and bound rendering ([#30](https://github.com/sebastian-software/pdfium-node/issues/30)) ([b4140cd](https://github.com/sebastian-software/pdfium-node/commit/b4140cdb4936b01052c8d3ebdac98f73eb94d382))
+
 ## [1.2.1](https://github.com/sebastian-software/pdfium-node/compare/pdfium-node-linux-x64-gnu-v1.2.0...pdfium-node-linux-x64-gnu-v1.2.1) (2026-07-09)
 
 
