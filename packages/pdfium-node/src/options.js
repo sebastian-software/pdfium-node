@@ -11,7 +11,14 @@ export function normalizeRenderOptions(pdf, options) {
     throw invalidOptions("Render options must be an object.");
   }
 
-  const pages = validatePages(options.pages);
+  const maxPages = validateOptionalIntegerRange(options.maxPages, "maxPages", 1, 32) ?? 32;
+  const maxTotalPixels =
+    validateOptionalIntegerRange(options.maxTotalPixels, "maxTotalPixels", 1, 16_000_000) ??
+    16_000_000;
+  const maxOutputBytes =
+    validateOptionalIntegerRange(options.maxOutputBytes, "maxOutputBytes", 1, 32 * 1024 * 1024) ??
+    32 * 1024 * 1024;
+  const pages = validatePages(options.pages, maxPages);
   const format = validateFormat(options.format ?? "jpeg");
   const scale = validateOptionalPositiveNumber(options.scale, "scale");
   const maxWidth =
@@ -57,17 +64,24 @@ export function normalizeRenderOptions(pdf, options) {
     quality,
     timeoutMs,
     maxPixels,
+    maxPages,
+    maxTotalPixels,
+    maxOutputBytes,
     maxInputBytes,
     background,
   };
 }
 
-function validatePages(pages) {
+function validatePages(pages, maxPages) {
   if (!Array.isArray(pages) || pages.length === 0) {
     throw invalidOptions("pages must be a non-empty array of 1-based page numbers.");
   }
 
-  return pages.map((page, index) => {
+  if (pages.length > maxPages) {
+    throw invalidOptions("The number of requested pages exceeds maxPages.", { maxPages });
+  }
+
+  return Array.from(pages, (page, index) => {
     if (!Number.isInteger(page) || page < 1) {
       throw new PdfiumNodeError(
         ErrorCodes.InvalidPage,

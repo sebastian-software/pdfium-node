@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -87,11 +88,18 @@ double GetDoubleOption(napi_env env, napi_value options, const char* name, doubl
 std::vector<int> GetPages(napi_env env, napi_value options) {
   napi_value pages_value;
   if (!GetNamedValue(env, options, "pages", &pages_value)) {
+    Throw(env, "PDFIUM_NODE_INVALID_OPTIONS", "Expected a pages array.");
     return {};
   }
 
   uint32_t length = 0;
   napi_get_array_length(env, pages_value, &length);
+
+  const uint32_t max_pages = std::min(GetUint32Option(env, options, "maxPages", 32), 32u);
+  if (length == 0 || length > max_pages) {
+    Throw(env, "PDFIUM_NODE_INVALID_OPTIONS", "pages exceeds the render page limit or is empty.");
+    return {};
+  }
 
   std::vector<int> pages;
   pages.reserve(length);
@@ -123,12 +131,14 @@ const char* PdfiumLoadErrorCode() {
 napi_value RenderPdfPagesRaw(napi_env env, napi_callback_info info) {
   std::call_once(pdfium_once, InitPdfium);
 
-  size_t argc = 2;
-  napi_value args[2];
+  size_t argc = 3;
+  napi_value args[3];
   napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
 
-  if (argc < 2) {
-    Throw(env, "PDFIUM_NODE_INVALID_OPTIONS", "Expected PDF bytes and render options.");
+  napi_valuetype callback_type = napi_undefined;
+  if (argc == 3) napi_typeof(env, args[2], &callback_type);
+  if (callback_type != napi_function) {
+    Throw(env, "PDFIUM_NODE_INVALID_OPTIONS", "Expected PDF bytes, render options and an encoder callback.");
     return nullptr;
   }
 
@@ -158,6 +168,14 @@ napi_value RenderPdfPagesRaw(napi_env env, napi_callback_info info) {
     return nullptr;
   }
 
+  if (type != napi_uint8_array || byte_length > std::numeric_limits<int>::max()) {
+    Throw(env, "PDFIUM_NODE_INVALID_OPTIONS", "Expected a Uint8Array within the PDFium input limit.");
+    return nullptr;
+  }
+
+  std::vector<int> pages = GetPages(env, args[1]);
+  if (pages.empty()) return nullptr;
+
   FPDF_DOCUMENT document = FPDF_LoadMemDocument(data, static_cast<int>(byte_length), nullptr);
   if (!document) {
     Throw(env, PdfiumLoadErrorCode(), "PDFium failed to load the PDF document.");
@@ -165,13 +183,15 @@ napi_value RenderPdfPagesRaw(napi_env env, napi_callback_info info) {
   }
 
   const int page_count = FPDF_GetPageCount(document);
-  std::vector<int> pages = GetPages(env, args[1]);
   const double requested_scale = GetDoubleOption(env, args[1], "scale", 0);
   const uint32_t max_width = GetUint32Option(env, args[1], "maxWidth", 1000);
   const uint32_t max_pixels = GetUint32Option(env, args[1], "maxPixels", 4000000);
 
-  napi_value result;
-  napi_create_array_with_length(env, pages.size(), &result);
+  uint64_t remaining_pixels = std::min(
+    GetUint32Option(env, args[1], "maxTotalPixels", 16000000), 16000000u);
+
+  napi_value receiver;
+  napi_get_undefined(env, &receiver);
 
   for (size_t result_index = 0; result_index < pages.size(); result_index += 1) {
     const int requested_page = pages[result_index];
@@ -193,15 +213,28 @@ napi_value RenderPdfPagesRaw(napi_env env, napi_callback_info info) {
     const double scale = requested_scale > 0
       ? requested_scale
       : static_cast<double>(max_width) / page_width_points;
-    const int width = std::max(1, static_cast<int>(std::round(page_width_points * scale)));
-    const int height = std::max(1, static_cast<int>(std::round(page_height_points * scale)));
-
-    if (static_cast<uint64_t>(width) * static_cast<uint64_t>(height) > max_pixels) {
+    const double rounded_width = std::round(page_width_points * scale);
+    const double rounded_height = std::round(page_height_points * scale);
+    // Keep dimensions representable in PDFium's stride and in JPEG headers.
+    const auto valid_dimension = [](double size) {
+      return std::isfinite(size) && size >= 0 && size <= 65535;
+    };
+    if (!valid_dimension(rounded_width) || !valid_dimension(rounded_height)) {
       FPDF_ClosePage(page);
       FPDF_CloseDocument(document);
-      Throw(env, "PDFIUM_NODE_PIXEL_LIMIT_EXCEEDED", "Rendered bitmap exceeds maxPixels.");
+      Throw(env, "PDFIUM_NODE_PIXEL_LIMIT_EXCEEDED", "Rendered bitmap dimensions are out of range.");
       return nullptr;
     }
+    const int width = std::max(1, static_cast<int>(rounded_width));
+    const int height = std::max(1, static_cast<int>(rounded_height));
+    const auto pixels = static_cast<uint64_t>(width) * static_cast<uint64_t>(height);
+    if (pixels > max_pixels || pixels > remaining_pixels) {
+      FPDF_ClosePage(page);
+      FPDF_CloseDocument(document);
+      Throw(env, "PDFIUM_NODE_PIXEL_LIMIT_EXCEEDED", "Rendered bitmap exceeds maxPixels or maxTotalPixels.");
+      return nullptr;
+    }
+    remaining_pixels -= pixels;
 
     FPDF_BITMAP bitmap = FPDFBitmap_Create(width, height, 1);
     if (!bitmap) {
@@ -216,11 +249,23 @@ napi_value RenderPdfPagesRaw(napi_env env, napi_callback_info info) {
 
     const int stride = FPDFBitmap_GetStride(bitmap);
     const auto* source = static_cast<const uint8_t*>(FPDFBitmap_GetBuffer(bitmap));
-    std::vector<uint8_t> rgba(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
+    napi_handle_scope scope;
+    napi_open_handle_scope(env, &scope);
+    void* buffer_data = nullptr;
+    napi_value buffer;
+    if (napi_create_buffer(env, static_cast<size_t>(pixels) * 4, &buffer_data, &buffer) != napi_ok) {
+      FPDFBitmap_Destroy(bitmap);
+      FPDF_ClosePage(page);
+      FPDF_CloseDocument(document);
+      napi_close_handle_scope(env, scope);
+      Throw(env, "PDFIUM_NODE_PDFIUM_ERROR", "Could not allocate the RGBA buffer.");
+      return nullptr;
+    }
+    auto* rgba = static_cast<uint8_t*>(buffer_data);
 
     for (int y = 0; y < height; y += 1) {
       const uint8_t* source_row = source + static_cast<size_t>(y) * stride;
-      uint8_t* target_row = rgba.data() + static_cast<size_t>(y) * width * 4;
+      uint8_t* target_row = rgba + static_cast<size_t>(y) * width * 4;
 
       for (int x = 0; x < width; x += 1) {
         const uint8_t blue = source_row[x * 4 + 0];
@@ -235,25 +280,22 @@ napi_value RenderPdfPagesRaw(napi_env env, napi_callback_info info) {
       }
     }
 
-    napi_value item;
-    napi_create_object(env, &item);
-    napi_set_named_property(env, item, "page", MakeNumber(env, requested_page));
-    napi_set_named_property(env, item, "width", MakeNumber(env, width));
-    napi_set_named_property(env, item, "height", MakeNumber(env, height));
-
-    void* buffer_data = nullptr;
-    napi_value buffer;
-    napi_create_buffer_copy(env, rgba.size(), rgba.data(), &buffer_data, &buffer);
-    napi_set_named_property(env, item, "data", buffer);
-
-    napi_set_element(env, result, static_cast<uint32_t>(result_index), item);
-
     FPDFBitmap_Destroy(bitmap);
     FPDF_ClosePage(page);
+
+    napi_value callback_args[] = {
+      MakeNumber(env, requested_page), MakeNumber(env, width), MakeNumber(env, height), buffer
+    };
+    const napi_status status = napi_call_function(env, receiver, args[2], 4, callback_args, nullptr);
+    napi_close_handle_scope(env, scope);
+    if (status != napi_ok) {
+      FPDF_CloseDocument(document);
+      return nullptr;
+    }
   }
 
   FPDF_CloseDocument(document);
-  return result;
+  return receiver;
 }
 
 napi_value GetNativeBuildInfo(napi_env env, napi_callback_info /* info */) {

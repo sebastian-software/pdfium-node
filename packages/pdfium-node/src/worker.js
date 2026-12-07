@@ -12,19 +12,13 @@ export function renderInWorker(pdf, options, workerOptions = {}) {
       stdio: ["ignore", "ignore", "ignore", "ipc"],
     });
 
+    const deadline = Date.now() + options.timeoutMs;
     let completed = false;
     let exitState = null;
 
     const timeout = setTimeout(() => {
       child.kill("SIGKILL");
-      settleAfterExit(
-        reject,
-        new PdfiumNodeError(
-          ErrorCodes.RenderTimeout,
-          `PDF render timed out after ${options.timeoutMs}ms.`,
-          { timeoutMs: options.timeoutMs }
-        )
-      );
+      settleAfterExit(reject, timeoutError());
     }, options.timeoutMs);
 
     workerOptions.onSpawn?.(child);
@@ -56,6 +50,11 @@ export function renderInWorker(pdf, options, workerOptions = {}) {
         return;
       }
 
+      if (signal === "SIGKILL" && Date.now() >= deadline) {
+        settle(reject, timeoutError());
+        return;
+      }
+
       settle(
         reject,
         new PdfiumNodeError(ErrorCodes.WorkerCrashed, "Render worker exited before completing.", {
@@ -69,7 +68,17 @@ export function renderInWorker(pdf, options, workerOptions = {}) {
       type: "render",
       pdf,
       options,
+      deadline,
+      parentPid: process.pid,
     });
+
+    function timeoutError() {
+      return new PdfiumNodeError(
+        ErrorCodes.RenderTimeout,
+        `PDF render timed out after ${options.timeoutMs}ms.`,
+        { timeoutMs: options.timeoutMs }
+      );
+    }
 
     function settle(callback, value) {
       if (completed) {

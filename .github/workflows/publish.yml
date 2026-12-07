@@ -10,11 +10,10 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  publish:
-    name: Publish ${{ matrix.package }}
+  package:
+    name: Build and verify ${{ matrix.package }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -31,15 +30,53 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.x"
+      - name: Install dependencies
+        run: npm ci
+      - name: Verify packages
+        run: npm run qa
+      - name: Pack verified package
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          mkdir -p .tmp/publish
+          npm pack --ignore-scripts --workspace "$PACKAGE" --pack-destination .tmp/publish
+          cd .tmp/publish
+          shasum -a 256 ./*.tgz > SHA256SUMS
+      - name: Upload verified package
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-${{ matrix.package }}
+          path: .tmp/publish/
+          if-no-files-found: error
+
+  publish:
+    name: Publish ${{ matrix.package }}
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [pdfium-node, pdfium-node-linux-x64-gnu, pdfium-node-darwin-arm64]
+    steps:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "24.x"
           registry-url: https://registry.npmjs.org
-          cache: npm
-      - name: Install dependencies
-        run: npm ci
-      - name: Verify packages
-        run: npm run qa
-      - name: Publish package
-        run: npm publish --workspace "${{ matrix.package }}" --provenance --access public
+      - name: Download verified package
+        uses: actions/download-artifact@v4
+        with:
+          name: npm-${{ matrix.package }}
+          path: staged
+      - name: Publish verified package
+        working-directory: staged
+        run: |
+          shasum -a 256 --check SHA256SUMS
+          npm publish --ignore-scripts --provenance --access public ./*.tgz

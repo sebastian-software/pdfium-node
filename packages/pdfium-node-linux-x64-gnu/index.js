@@ -13,11 +13,30 @@ export async function renderPdfThumbnailsNative(pdf, options = {}) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 
-  return native.renderPdfPagesRaw(pdf, options).map((page) => ({
-    page: page.page,
-    width: page.width,
-    height: page.height,
-    mimeType: options.format === "jpeg" ? "image/jpeg" : "image/png",
-    data: encodeImage(options.format, page.width, page.height, page.data, options.quality),
-  }));
+  const maxOutputBytes = options.maxOutputBytes ?? 32 * 1024 * 1024;
+  if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || maxOutputBytes > 32 * 1024 * 1024) {
+    throw Object.assign(new Error("maxOutputBytes must be between 1 and 33554432."), {
+      code: "PDFIUM_NODE_INVALID_OPTIONS",
+    });
+  }
+
+  let remainingBytes = maxOutputBytes;
+  const thumbnails = [];
+  native.renderPdfPagesRaw(pdf, options, (page, width, height, rgba) => {
+    const data = encodeImage(options.format, width, height, rgba, options.quality);
+    if (data.byteLength > remainingBytes) {
+      throw Object.assign(new Error("Encoded thumbnails exceed maxOutputBytes."), {
+        code: "PDFIUM_NODE_OUTPUT_LIMIT_EXCEEDED",
+      });
+    }
+    remainingBytes -= data.byteLength;
+    thumbnails.push({
+      page,
+      width,
+      height,
+      mimeType: options.format === "jpeg" ? "image/jpeg" : "image/png",
+      data,
+    });
+  });
+  return thumbnails;
 }

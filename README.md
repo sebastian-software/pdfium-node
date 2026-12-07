@@ -47,6 +47,11 @@ console.log(buildInfo.platformPackageName, buildInfo.pdfiumVersion);
 
 The macOS arm64 and Linux x64 glibc packages support PNG and JPEG output.
 
+A render request accepts at most 32 page entries, 16 million rendered pixels
+across those entries, and 32 MiB of encoded output. Duplicate page entries
+count toward each limit. Use `maxPages`, `maxTotalPixels`, or `maxOutputBytes` to
+lower these limits. `maxPixels` limits each individual page.
+
 ## Quick Start
 
 ```ts
