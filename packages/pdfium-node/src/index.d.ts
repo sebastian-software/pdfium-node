@@ -10,6 +10,9 @@ export interface RenderPdfThumbnailsOptions {
   quality?: number;
   timeoutMs?: number;
   maxPixels?: number;
+  maxPages?: number;
+  maxTotalPixels?: number;
+  maxOutputBytes?: number;
   maxInputBytes?: number;
   background?: PdfThumbnailBackground;
 }
@@ -44,6 +47,7 @@ export declare const ErrorCodes: Readonly<{
   PasswordRequired: "PDFIUM_NODE_PASSWORD_REQUIRED";
   IncorrectPassword: "PDFIUM_NODE_INCORRECT_PASSWORD";
   RenderTimeout: "PDFIUM_NODE_RENDER_TIMEOUT";
+  OutputLimitExceeded: "PDFIUM_NODE_OUTPUT_LIMIT_EXCEEDED";
   PixelLimitExceeded: "PDFIUM_NODE_PIXEL_LIMIT_EXCEEDED";
   PdfiumError: "PDFIUM_NODE_PDFIUM_ERROR";
   WorkerCrashed: "PDFIUM_NODE_WORKER_CRASHED";

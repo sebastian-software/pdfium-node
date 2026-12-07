@@ -37,6 +37,7 @@ describe("public API surface", () => {
       PasswordRequired: "PDFIUM_NODE_PASSWORD_REQUIRED",
       IncorrectPassword: "PDFIUM_NODE_INCORRECT_PASSWORD",
       RenderTimeout: "PDFIUM_NODE_RENDER_TIMEOUT",
+      OutputLimitExceeded: "PDFIUM_NODE_OUTPUT_LIMIT_EXCEEDED",
       PixelLimitExceeded: "PDFIUM_NODE_PIXEL_LIMIT_EXCEEDED",
       PdfiumError: "PDFIUM_NODE_PDFIUM_ERROR",
       WorkerCrashed: "PDFIUM_NODE_WORKER_CRASHED",
@@ -80,6 +81,27 @@ describe("renderPdfThumbnails", () => {
       (error) =>
         error instanceof PdfiumNodeError &&
         error.code === ErrorCodes.InvalidOptions
+    );
+  });
+
+  it("bounds the number of requested entries before starting a worker", async () => {
+    await assert.rejects(
+      () => renderPdfThumbnails(pdfBytes, { pages: [1, 1], maxPages: 1 }),
+      { code: ErrorCodes.InvalidOptions }
+    );
+  });
+
+  it("counts duplicate pages against the pixel and encoded output limits", async () => {
+    const fixture = await readFile("fixtures/simple-one-page.pdf");
+    const options = { pages: [1, 1], format: "png", maxWidth: 100 };
+    await assert.rejects(
+      () => renderPdfThumbnails(fixture, { ...options, maxTotalPixels: 10_000 }),
+      { code: ErrorCodes.PixelLimitExceeded }
+    );
+    const [page] = await renderPdfThumbnails(fixture, { ...options, pages: [1] });
+    await assert.rejects(
+      () => renderPdfThumbnails(fixture, { ...options, maxOutputBytes: page.data.length }),
+      { code: ErrorCodes.OutputLimitExceeded }
     );
   });
 
