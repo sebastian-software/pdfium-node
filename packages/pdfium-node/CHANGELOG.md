@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.2.2](https://github.com/sebastian-software/pdfium-node/compare/pdfium-node-v1.2.1...pdfium-node-v1.2.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* verify PDFium inputs and bound rendering ([#30](https://github.com/sebastian-software/pdfium-node/issues/30)) ([b4140cd](https://github.com/sebastian-software/pdfium-node/commit/b4140cdb4936b01052c8d3ebdac98f73eb94d382))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * optionalDependencies
+    * pdfium-node-darwin-arm64 bumped from 1.2.1 to 1.2.2
+    * pdfium-node-linux-x64-gnu bumped from 1.2.1 to 1.2.2
+
 ## [1.2.1](https://github.com/sebastian-software/pdfium-node/compare/pdfium-node-v1.2.0...pdfium-node-v1.2.1) (2026-07-09)
 
 
