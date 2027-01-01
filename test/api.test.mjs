@@ -8,6 +8,7 @@ import {
   getPdfiumNodeBuildInfo,
   renderPdfThumbnails,
 } from "pdfium-node";
+import { normalizeRenderOptions } from "../packages/pdfium-node/src/options.js";
 import { getPlatformPackageName } from "../packages/pdfium-node/src/platform.js";
 import { renderInWorker } from "../packages/pdfium-node/src/worker.js";
 
@@ -112,6 +113,39 @@ describe("renderPdfThumbnails", () => {
         error instanceof PdfiumNodeError &&
         error.code === ErrorCodes.InvalidPage
     );
+  });
+
+  it("rejects page numbers outside the native signed 32-bit range", async () => {
+    const fixture = await readFile("fixtures/multi-page.pdf");
+    for (const page of [2 ** 31, 2 ** 32 + 1, 2 ** 32 + 2, Number.MAX_SAFE_INTEGER]) {
+      await assert.rejects(
+        () => renderPdfThumbnails(fixture, { pages: [page], format: "png", maxWidth: 100 }),
+        { code: ErrorCodes.InvalidPage }
+      );
+    }
+  });
+
+  it("rejects pixel and width limits outside the native unsigned 32-bit range", async () => {
+    const fixture = await readFile("fixtures/multi-page.pdf");
+    for (const option of ["maxPixels", "maxWidth"]) {
+      for (const value of [2 ** 32, 2 ** 32 + 200, Number.MAX_SAFE_INTEGER]) {
+        await assert.rejects(
+          () => renderPdfThumbnails(fixture, { pages: [1], format: "png", [option]: value }),
+          { code: ErrorCodes.InvalidOptions }
+        );
+      }
+    }
+  });
+
+  it("preserves the native 32-bit boundary values in normalized options", () => {
+    const options = normalizeRenderOptions(pdfBytes, {
+      pages: [2 ** 31 - 1],
+      maxWidth: 2 ** 32 - 1,
+      maxPixels: 2 ** 32 - 1,
+    });
+    assert.deepEqual(options.pages, [2 ** 31 - 1]);
+    assert.equal(options.maxWidth, 2 ** 32 - 1);
+    assert.equal(options.maxPixels, 2 ** 32 - 1);
   });
 
   it("rejects conflicting size controls", async () => {

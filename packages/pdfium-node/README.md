@@ -31,6 +31,11 @@ const buildInfo = await getPdfiumNodeBuildInfo();
 console.log(buildInfo.platformPackageName, buildInfo.pdfiumVersion);
 ```
 
+Page entries must be integers from 1 to 2,147,483,647; `maxWidth` and
+`maxPixels` must be integers from 1 to 4,294,967,295 when supplied.
+The existing document page, bitmap dimension, and aggregate pixel/output limits
+still apply.
+
 ## Known Limitations
 
 - Password-protected and encrypted PDFs are rejected by the stable API.

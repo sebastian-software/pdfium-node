@@ -51,6 +51,10 @@ A render request accepts at most 32 page entries, 16 million rendered pixels
 across those entries, and 32 MiB of encoded output. Duplicate page entries
 count toward each limit. Use `maxPages`, `maxTotalPixels`, or `maxOutputBytes` to
 lower these limits. `maxPixels` limits each individual page.
+Page entries must be integers from 1 to 2,147,483,647; `maxWidth` and
+`maxPixels` must be integers from 1 to 4,294,967,295 when supplied.
+The existing document page, bitmap dimension, and aggregate pixel/output limits
+still apply.
 
 ## Quick Start
 

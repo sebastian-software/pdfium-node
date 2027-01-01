@@ -1,6 +1,8 @@
 import { invalidOptions, ErrorCodes, PdfiumNodeError } from "./errors.js";
 
 const supportedFormats = new Set(["jpeg", "png"]);
+const MAX_NATIVE_PAGE = 2 ** 31 - 1;
+const MAX_NATIVE_UINT = 2 ** 32 - 1;
 
 export function normalizeRenderOptions(pdf, options) {
   if (!(pdf instanceof Uint8Array)) {
@@ -22,11 +24,13 @@ export function normalizeRenderOptions(pdf, options) {
   const format = validateFormat(options.format ?? "jpeg");
   const scale = validateOptionalPositiveNumber(options.scale, "scale");
   const maxWidth =
-    validateOptionalPositiveInteger(options.maxWidth, "maxWidth") ??
+    validateOptionalIntegerRange(options.maxWidth, "maxWidth", 1, MAX_NATIVE_UINT) ??
     (scale === undefined ? 1000 : undefined);
   const quality = validateOptionalIntegerRange(options.quality, "quality", 1, 100) ?? 72;
   const timeoutMs = validateOptionalPositiveInteger(options.timeoutMs, "timeoutMs") ?? 5000;
-  const maxPixels = validateOptionalPositiveInteger(options.maxPixels, "maxPixels") ?? 4_000_000;
+  const maxPixels =
+    validateOptionalIntegerRange(options.maxPixels, "maxPixels", 1, MAX_NATIVE_UINT) ??
+    4_000_000;
   const maxInputBytes = validateOptionalPositiveInteger(options.maxInputBytes, "maxInputBytes");
   const background = options.background ?? "white";
 
@@ -82,10 +86,10 @@ function validatePages(pages, maxPages) {
   }
 
   return Array.from(pages, (page, index) => {
-    if (!Number.isInteger(page) || page < 1) {
+    if (!Number.isInteger(page) || page < 1 || page > MAX_NATIVE_PAGE) {
       throw new PdfiumNodeError(
         ErrorCodes.InvalidPage,
-        "pages must contain positive 1-based page numbers.",
+        `pages must contain 1-based page numbers from 1 to ${MAX_NATIVE_PAGE}.`,
         { index, page }
       );
     }
